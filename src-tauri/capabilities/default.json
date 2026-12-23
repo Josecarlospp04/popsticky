@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Panel, notas flotantes y alertas. Las ventanas se crean, centran y fijan desde Rust, así que aquí solo hace falta lo básico y arrastrar.",
+  "windows": ["main", "float-*", "alert-*"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}

@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --color-desk: #e6e9ee;
+  --color-panel: #f7f8fa;
+  --color-line: #cdd3dc;
+  --color-ink: #22262e;
+  --color-muted: #565e6b;
+  --color-danger: #b3261e;
+}
+
+/* El fondo de cada nota debe coincidir con NoteColor::rgb en model.rs. */
+[data-color] {
+  background: var(--paper);
+  color: var(--note-ink);
+  --note-ink: #22262e;
+}
+/* Color del contorno de foco según la superficie. Las muestras de color no son superficie. */
+[data-color]:not(button) { --focus: var(--note-ink); }
+[data-color="yellow"] { --paper: #fff1a3; --strip: #f7dc5c; }
+[data-color="mint"] { --paper: #cbf1da; --strip: #96ddb3; }
+[data-color="sky"] { --paper: #cde8fb; --strip: #97cbf0; }
+[data-color="pink"] { --paper: #ffd7e2; --strip: #f8aabf; }
+[data-color="lavender"] { --paper: #e2dafb; --strip: #bfaff0; }
+[data-color="graphite"] { --paper: #3f444d; --strip: #2c3037; --note-ink: #f3f4f6; }
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-desk font-sans text-ink antialiased select-none;
+    overflow: hidden;
+    cursor: default;
+  }
+  button:not(:disabled) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--focus, #22262e); outline-offset: 2px; }
+  textarea, input { user-select: text; }
+  textarea::placeholder, input::placeholder { color: inherit; opacity: 0.65; }
+}
+
+@utility strip { background: var(--strip); }
+
+@utility icon-btn {
+  @apply inline-grid size-8 shrink-0 place-items-center rounded-md hover:bg-black/10;
+}
+
+@utility btn {
+  @apply inline-flex h-9 items-center justify-center gap-2 rounded-md px-3.5 text-sm font-semibold whitespace-nowrap;
+}
+
+@utility field {
+  @apply h-9 rounded-md border border-line bg-white px-2.5 text-sm text-ink;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .alert-enter { animation: alert-enter 220ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+}
+@keyframes alert-enter {
+  from { transform: translateY(10px); opacity: 0; }
+}
