@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { showError } from "../lib/errors";
 import { useNote } from "../lib/hooks";
 import { chime } from "../lib/sound";
-import { countdown, formatDate } from "../lib/time";
+import { countdown, describeRepeat, formatDate } from "../lib/time";
 
 /** Recordatorio. Ningún botón recibe el foco al abrir: si estabas tecleando, un Enter no lo cierra. */
 export function AlertView({ id }: { id: string }) {
@@ -24,6 +24,11 @@ export function AlertView({ id }: { id: string }) {
 
   if (!note) return null;
   const now = new Date();
+  const target = note.due?.target ?? note.nextTargetAt;
+  const repeats = note.due && note.due.reminder.kind !== "once" ? note.due.reminder : null;
+  // La alerta responde al recordatorio que muestra, no a los demás de la nota.
+  const reminderId = note.due?.reminder.id ?? note.reminders[0]?.id ?? "";
+  const heading = repeats ? describeRepeat(repeats) : target ? countdown(target, now) : "Recordatorio";
 
   const answer = (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -46,10 +51,8 @@ export function AlertView({ id }: { id: string }) {
         <div className="alert-enter pointer-events-none flex items-center gap-3">
           <BellRing size={28} aria-hidden />
           <div>
-            <p className="text-2xl leading-tight font-bold">
-              {note.targetAt ? countdown(note.targetAt, now) : "Recordatorio"}
-            </p>
-            {note.targetAt && <p className="text-sm">{formatDate(note.targetAt, now)}</p>}
+            <p className="text-2xl leading-tight font-bold">{heading}</p>
+            {target && <p className="text-sm">{formatDate(target, now)}</p>}
           </div>
         </div>
       </header>
@@ -65,27 +68,30 @@ export function AlertView({ id }: { id: string }) {
         <div className="grid grid-flow-col auto-cols-fr gap-2">
           {canSnooze && (
             <>
-              <button type="button" disabled={busy} className={outline} onClick={() => answer(() => api.snooze(id, 15))}>
+              <button type="button" disabled={busy} className={outline} onClick={() => answer(() => api.snooze(id, reminderId, 15))}>
                 Posponer 15 min
               </button>
-              <button type="button" disabled={busy} className={outline} onClick={() => answer(() => api.snooze(id, 60))}>
+              <button type="button" disabled={busy} className={outline} onClick={() => answer(() => api.snooze(id, reminderId, 60))}>
                 Posponer 1 hora
               </button>
             </>
           )}
-          <button
-            type="button"
-            disabled={busy}
-            className={outline}
-            onClick={() => answer(() => api.updateNote(id, { status: "completed" }))}
-          >
-            <Check size={16} /> Completar
-          </button>
+          {/* Completar apaga todos los recordatorios: si hay más, eso se decide en el panel. */}
+          {note.reminders.length === 1 && note.reminders[0].kind === "once" && (
+            <button
+              type="button"
+              disabled={busy}
+              className={outline}
+              onClick={() => answer(() => api.updateNote(id, { status: "completed" }))}
+            >
+              <Check size={16} /> Completar
+            </button>
+          )}
         </div>
         <button
           type="button"
           disabled={busy}
-          onClick={() => answer(() => api.dismiss(id))}
+          onClick={() => answer(() => api.dismiss(id, reminderId))}
           className="btn h-11 w-full bg-(--note-ink) text-base text-(--paper) hover:opacity-90 disabled:opacity-60"
         >
           Entendido

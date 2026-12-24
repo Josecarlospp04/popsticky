@@ -10,8 +10,8 @@ import { FloatView } from "./FloatView";
 import { resizeTimes, SettingsView } from "./SettingsView";
 
 const note: Note = {
-  id: "a", title: "Seguro", body: "Llamar", color: "mint", targetAt: "2030-01-10T10:00", status: "active",
-  pinned: false, floating: false, createdAt: "", updatedAt: "2026-01-01", nextReminderAt: null,
+  id: "a", title: "Seguro", body: "Llamar", color: "mint", reminders: [{ id: "r1", kind: "once", at: "2030-01-10T10:00" }], status: "active",
+  pinned: false, floating: false, createdAt: "", updatedAt: "2026-01-01", nextReminderAt: null, nextTargetAt: "2030-01-10T10:00", due: null,
 };
 const settings: Settings = {
   daysBefore: [3, 1, 0], scheduleMode: "fixed", times: ["09:00", "16:00"], intervalHours: 3,
@@ -29,7 +29,7 @@ beforeEach(() => {
     get_note: () => note,
     get_settings: () => settings,
     save_settings: (a) => a.settings,
-    create_note: () => ({ ...note, id: "nueva", title: "", body: "", targetAt: null }),
+    create_note: () => ({ ...note, id: "nueva", title: "", body: "", reminders: [], nextTargetAt: null }),
   };
   // jsdom no implementa showModal.
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -52,7 +52,7 @@ test("la alerta muestra la nota y sus botones llaman al comando correcto", async
   await screen.findByRole("heading", { name: "Seguro" });
   expect(document.body).toBe(document.activeElement);
   await userEvent.click(screen.getByRole("button", { name: "Posponer 1 hora" }));
-  expect(sent("snooze_reminder")).toEqual([{ id: "a", minutes: 60 }]);
+  expect(sent("snooze_reminder")).toEqual([{ id: "a", reminderId: "r1", minutes: 60 }]);
 });
 
 test("si falla un botón de la alerta, se puede volver a intentar", async () => {
@@ -61,6 +61,53 @@ test("si falla un botón de la alerta, se puede volver a intentar", async () => 
   const ok = await screen.findByRole("button", { name: "Entendido" });
   await userEvent.click(ok);
   await waitFor(() => expect(ok).toHaveProperty("disabled", false));
+});
+
+test("la alerta de un recordatorio semanal dice cuándo se repite", async () => {
+  const target = "2026-07-06T08:30:00";
+  const reminder = { id: "r1", kind: "weekly", weekdays: [1], time: "08:30" } as const;
+  replies.get_note = () => ({ ...note, reminders: [reminder], due: { at: target, target, reminder } });
+  render(<AlertView id="a" />);
+  await screen.findByText("Cada lunes");
+  // Completar apagaría todas las repeticiones.
+  expect(screen.queryByRole("button", { name: "Completar" })).toBeNull();
+});
+
+test("agregar varios recordatorios seguidos los guarda todos juntos", async () => {
+  render(<Board />);
+  await userEvent.click(await screen.findByRole("button", { name: /^Editar/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Fecha" }));
+  await userEvent.click(screen.getByRole("button", { name: "Cada semana" }));
+  await userEvent.click(screen.getByRole("button", { name: "Cada mes" }));
+  await userEvent.click(screen.getByRole("button", { name: "Cerrar editor" }));
+  await waitFor(() => expect(sent("discard_if_blank")).toHaveLength(1));
+  const saved = sent("update_note").at(-1).patch.reminders;
+  expect(saved.map((r: { kind: string }) => r.kind)).toEqual(["once", "once", "weekly", "monthly"]);
+  expect(new Set(saved.map((r: { id: string }) => r.id)).size).toBe(4);
+  expect(saved[0]).toEqual(note.reminders[0]);
+});
+
+test("la alerta responde al recordatorio que muestra", async () => {
+  const [first] = note.reminders;
+  const second = { id: "r2", kind: "monthly", day: 1, time: "09:00" } as const;
+  const at = "2026-08-01T09:00:00";
+  replies.get_note = () => ({ ...note, reminders: [first, second], due: { at, target: at, reminder: second } });
+  render(<AlertView id="a" />);
+  await screen.findByText("El día 1 de cada mes");
+  await userEvent.click(screen.getByRole("button", { name: "Entendido" }));
+  expect(sent("dismiss_reminder")).toEqual([{ id: "a", reminderId: "r2" }]);
+});
+
+test("un recordatorio semanal siempre conserva al menos un día", async () => {
+  replies.get_notes = () => [{ ...note, reminders: [{ id: "r1", kind: "weekly", weekdays: [1], time: "09:00" }] }];
+  render(<Board />);
+  await userEvent.click(await screen.findByRole("button", { name: /^Editar/ }));
+  await userEvent.click(screen.getByRole("button", { name: "lunes" }));
+  expect(screen.getByRole("button", { name: "lunes" }).getAttribute("aria-pressed")).toBe("true");
+  await userEvent.click(screen.getByRole("button", { name: "jueves" }));
+  await waitFor(() =>
+    expect(sent("update_note").at(-1)?.patch.reminders).toEqual([{ id: "r1", kind: "weekly", weekdays: [1, 4], time: "09:00" }]),
+  );
 });
 
 test("la alerta oculta posponer cuando está desactivado", async () => {
@@ -149,9 +196,9 @@ test("quitar un día guarda la regla completa", async () => {
 
 test("ordena fijadas, luego por fecha", () => {
   const ids = sortNotes([
-    { ...note, id: "sin-fecha", targetAt: null },
-    { ...note, id: "tarde", targetAt: "2030-02-01T00:00" },
-    { ...note, id: "fijada", targetAt: null, pinned: true },
+    { ...note, id: "sin-fecha", nextTargetAt: null },
+    { ...note, id: "tarde", nextTargetAt: "2030-02-01T00:00" },
+    { ...note, id: "fijada", nextTargetAt: null, pinned: true },
     { ...note, id: "pronto" },
   ]).map((n) => n.id);
   expect(ids).toEqual(["fijada", "pronto", "tarde", "sin-fecha"]);

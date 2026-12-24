@@ -5,6 +5,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::{AppError, Result};
 
+/// 2: `reminders` reemplaza a la fecha única `targetAt`.
+pub const DATA_VERSION: u32 = 2;
 pub const MAX_DAYS_BEFORE: u32 = 365;
 pub const MAX_TIMES_PER_DAY: usize = 12;
 
@@ -61,8 +63,8 @@ pub struct Note {
     pub body: String,
     #[serde(default)]
     pub color: NoteColor,
-    #[serde(default, with = "minute_opt")]
-    pub target_at: Option<NaiveDateTime>,
+    #[serde(default)]
+    pub reminders: Vec<Reminder>,
     #[serde(default)]
     pub status: NoteStatus,
     #[serde(default)]
@@ -73,10 +75,18 @@ pub struct Note {
     pub geometry: Option<Geometry>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
-    /// Todos los avisos hasta este momento ya se vieron y confirmaron.
-    pub acknowledged_until: NaiveDateTime,
-    #[serde(default)]
-    pub snoozed_until: Option<NaiveDateTime>,
+    #[serde(flatten, skip_serializing)]
+    legacy: LegacyDate,
+}
+
+/// Fecha única de la versión 0.1. Solo se lee, para convertirla en un recordatorio.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct LegacyDate {
+    #[serde(deserialize_with = "minute_opt")]
+    target_at: Option<NaiveDateTime>,
+    acknowledged_until: Option<NaiveDateTime>,
+    snoozed_until: Option<NaiveDateTime>,
 }
 
 impl Note {
@@ -86,39 +96,51 @@ impl Note {
             title: String::new(),
             body: String::new(),
             color: NoteColor::default(),
-            target_at: None,
+            reminders: Vec::new(),
             status: NoteStatus::Active,
             pinned: false,
             floating: false,
             geometry: None,
             created_at: now,
             updated_at: now,
-            acknowledged_until: now,
-            snoozed_until: None,
+            legacy: LegacyDate::default(),
         }
     }
 
     pub fn is_blank(&self) -> bool {
-        self.title.trim().is_empty() && self.body.trim().is_empty() && self.target_at.is_none()
+        self.title.trim().is_empty() && self.body.trim().is_empty() && self.reminders.is_empty()
     }
 
     pub fn can_remind(&self) -> bool {
-        self.status == NoteStatus::Active && self.target_at.is_some()
+        self.status == NoteStatus::Active && !self.reminders.is_empty()
     }
 
-    pub fn acknowledge(&mut self, now: NaiveDateTime) {
-        self.acknowledged_until = now;
-        self.snoozed_until = None;
-    }
-
-    /// Aplica los cambios. Si cambia cuándo o si debe avisar, el registro de avisos empieza de nuevo.
+    /// Aplica los cambios. Un recordatorio que no cambió conserva lo visto y lo pospuesto;
+    /// uno nuevo o editado empieza ahora, así que no dispara horas ya pasadas.
     pub fn apply(&mut self, patch: NotePatch, now: NaiveDateTime) -> Result<()> {
-        if let Some(Some(target)) = patch.target_at
-            && !(2000..=9999).contains(&target.year())
-        {
-            return Err(AppError::Invalid("La fecha no es válida".into()));
+        if let Some(inputs) = patch.reminders {
+            let mut reminders: Vec<Reminder> = Vec::with_capacity(inputs.len());
+            for ReminderInput { id, rule } in inputs {
+                let rule = rule.validated()?;
+                if id.is_empty() || reminders.iter().any(|r| r.id == id) {
+                    return Err(invalid_reminder());
+                }
+                let same = |r: &&Reminder| r.id == id && r.rule == rule;
+                reminders.push(match self.reminders.iter().find(same) {
+                    Some(old) => old.clone(),
+                    None => Reminder::new(id, rule, now),
+                });
+            }
+            self.reminders = reminders;
         }
-        let before = (self.target_at, self.status);
+        if let Some(status) = patch.status
+            && status != self.status
+        {
+            self.status = status;
+            for reminder in &mut self.reminders {
+                reminder.acknowledge(now);
+            }
+        }
         if let Some(v) = patch.title {
             self.title = v;
         }
@@ -128,40 +150,124 @@ impl Note {
         if let Some(v) = patch.color {
             self.color = v;
         }
-        if let Some(v) = patch.target_at {
-            self.target_at = v;
-        }
-        if let Some(v) = patch.status {
-            self.status = v;
-        }
         if let Some(v) = patch.pinned {
             self.pinned = v;
-        }
-        if before != (self.target_at, self.status) {
-            self.acknowledge(now);
         }
         self.updated_at = now;
         Ok(())
     }
 }
 
-/// Cambios parciales: un campo ausente no se toca. `targetAt: null` quita la fecha.
+fn invalid_reminder() -> AppError {
+    AppError::Invalid("El recordatorio no es válido".into())
+}
+
+/// Un recordatorio y su propio registro de avisos: responder a uno no afecta a los demás.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reminder {
+    pub id: String,
+    #[serde(flatten)]
+    pub rule: Rule,
+    /// Todos los avisos hasta este momento ya se vieron y confirmaron.
+    pub acknowledged_until: NaiveDateTime,
+    #[serde(default)]
+    pub snooze: Option<Snooze>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snooze {
+    pub until: NaiveDateTime,
+    /// Fecha de la que avisaba, para volver a mostrarlo igual.
+    pub target: NaiveDateTime,
+}
+
+impl Reminder {
+    pub fn new(id: String, rule: Rule, now: NaiveDateTime) -> Self {
+        Self {
+            id,
+            rule,
+            acknowledged_until: now,
+            snooze: None,
+        }
+    }
+
+    pub fn acknowledge(&mut self, now: NaiveDateTime) {
+        self.acknowledged_until = now;
+        self.snooze = None;
+    }
+}
+
+/// Lo que envía la interfaz: el registro de avisos lo lleva solo el backend.
+#[derive(Debug, Deserialize)]
+pub struct ReminderInput {
+    pub id: String,
+    #[serde(flatten)]
+    pub rule: Rule,
+}
+
+/// Cuándo avisa un recordatorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Rule {
+    /// Fecha concreta. Se le aplican los días de anticipación de la configuración.
+    Once {
+        #[serde(with = "minute")]
+        at: NaiveDateTime,
+    },
+    /// Días de la semana, de 1 (lunes) a 7 (domingo). Avisa solo a su hora.
+    Weekly {
+        weekdays: Vec<u8>,
+        #[serde(with = "hhmm")]
+        time: NaiveTime,
+    },
+    /// Día del mes. Si el mes es más corto, el último día. Avisa solo a su hora.
+    Monthly {
+        day: u32,
+        #[serde(with = "hhmm")]
+        time: NaiveTime,
+    },
+}
+
+impl Rule {
+    fn validated(mut self) -> Result<Self> {
+        let valid = match &mut self {
+            Self::Once { at } => (2000..=9999).contains(&at.year()),
+            Self::Weekly { weekdays, .. } => {
+                weekdays.sort_unstable();
+                weekdays.dedup();
+                !weekdays.is_empty() && weekdays.iter().all(|d| (1..=7).contains(d))
+            }
+            Self::Monthly { day, .. } => (1..=31).contains(day),
+        };
+        if valid {
+            Ok(self)
+        } else {
+            Err(invalid_reminder())
+        }
+    }
+}
+
+/// Aviso que toca mostrar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Due {
+    /// Momento en que debía salir.
+    pub at: NaiveDateTime,
+    /// Fecha de la que avisa: con anticipación, es posterior a `at`.
+    pub target: NaiveDateTime,
+    pub reminder: Reminder,
+}
+
+/// Cambios parciales: un campo ausente no se toca. `reminders` reemplaza la lista completa.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct NotePatch {
     pub title: Option<String>,
     pub body: Option<String>,
     pub color: Option<NoteColor>,
-    #[serde(deserialize_with = "present_minute_opt")]
-    pub target_at: Option<Option<NaiveDateTime>>,
+    pub reminders: Option<Vec<ReminderInput>>,
     pub status: Option<NoteStatus>,
     pub pinned: Option<bool>,
-}
-
-fn present_minute_opt<'de, D: Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Option<Option<NaiveDateTime>>, D::Error> {
-    minute_opt::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,7 +356,7 @@ pub struct AppData {
 impl Default for AppData {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: DATA_VERSION,
             notes: Vec::new(),
             settings: Settings::default(),
         }
@@ -258,6 +364,26 @@ impl Default for AppData {
 }
 
 impl AppData {
+    /// Convierte datos de versiones anteriores. Devuelve `true` si cambió algo.
+    pub fn migrate(&mut self) -> bool {
+        if self.version >= DATA_VERSION {
+            return false;
+        }
+        for note in &mut self.notes {
+            let legacy = std::mem::take(&mut note.legacy);
+            if let Some(at) = legacy.target_at {
+                let seen = legacy.acknowledged_until.unwrap_or(note.updated_at);
+                let mut reminder = Reminder::new("1".into(), Rule::Once { at }, seen);
+                reminder.snooze = legacy
+                    .snoozed_until
+                    .map(|until| Snooze { until, target: at });
+                note.reminders.push(reminder);
+            }
+        }
+        self.version = DATA_VERSION;
+        true
+    }
+
     pub fn note(&self, id: &str) -> Result<&Note> {
         self.notes
             .iter()
@@ -277,22 +403,26 @@ impl AppData {
 const MINUTE: &str = "%Y-%m-%dT%H:%M";
 const HHMM: &str = "%H:%M";
 
-mod minute_opt {
+mod minute {
     use super::{Deserialize, MINUTE, NaiveDateTime};
     use serde::{Deserializer, Serializer, de::Error};
 
-    pub fn serialize<S: Serializer>(v: &Option<NaiveDateTime>, s: S) -> Result<S::Ok, S::Error> {
-        match v {
-            Some(v) => s.collect_str(&v.format(MINUTE)),
-            None => s.serialize_none(),
-        }
+    pub fn serialize<S: Serializer>(v: &NaiveDateTime, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(&v.format(MINUTE))
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<NaiveDateTime>, D::Error> {
-        Option::<String>::deserialize(d)?
-            .map(|s| NaiveDateTime::parse_from_str(&s, MINUTE).map_err(D::Error::custom))
-            .transpose()
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<NaiveDateTime, D::Error> {
+        let s = String::deserialize(d)?;
+        NaiveDateTime::parse_from_str(&s, MINUTE).map_err(D::Error::custom)
     }
+}
+
+fn minute_opt<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<NaiveDateTime>, D::Error> {
+    #[derive(Deserialize)]
+    struct Minute(#[serde(with = "minute")] NaiveDateTime);
+    Ok(Option::<Minute>::deserialize(d)?.map(|m| m.0))
 }
 
 mod hhmm {

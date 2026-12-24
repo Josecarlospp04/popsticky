@@ -1,7 +1,7 @@
 import { Check, Pin, PictureInPicture2, RotateCcw } from "lucide-react";
 import { api } from "../lib/api";
 import { run } from "../lib/errors";
-import { countdown, formatDate } from "../lib/time";
+import { countdown, summarize } from "../lib/time";
 import type { Note } from "../types";
 import { DeleteButton } from "./DeleteButton";
 
@@ -19,7 +19,7 @@ export function NoteCard({ note, now, onOpen }: Props) {
     <article data-color={note.color} className="flex h-60 flex-col overflow-hidden rounded-sm shadow-md">
       <header className="strip flex h-10 shrink-0 items-center justify-between gap-2 pr-1 pl-3">
         <span className="truncate text-sm font-semibold">
-          {done ? "Completada" : note.targetAt ? countdown(note.targetAt, now) : ""}
+          {done ? "Completada" : note.nextTargetAt ? countdown(note.nextTargetAt, now) : ""}
         </span>
         <button
           type="button"
@@ -46,8 +46,8 @@ export function NoteCard({ note, now, onOpen }: Props) {
       </button>
 
       <footer className="flex h-10 shrink-0 items-center gap-0.5 pr-1 pl-3">
-        <span className="min-w-0 flex-1 truncate text-xs opacity-80">
-          {note.targetAt && formatDate(note.targetAt, now)}
+        <span className="min-w-0 flex-1 truncate text-xs opacity-80" title={summarize(note, now)}>
+          {summarize(note, now)}
         </span>
         <button type="button" className="icon-btn" aria-label="Abrir como nota flotante" title="Nota flotante" onClick={() => run(api.openFloat(note.id))}>
           <PictureInPicture2 size={17} />

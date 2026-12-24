@@ -31,8 +31,16 @@ impl Store {
         let path = dir.join("popsticky.json");
         let mut warning = None;
         let data = match fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
-                Ok(data) => data,
+            Ok(bytes) => match serde_json::from_slice::<AppData>(&bytes) {
+                Ok(mut data) => {
+                    let from = data.version;
+                    if data.migrate() {
+                        // Copia tal cual del archivo anterior, por si hubiera que volver atrás.
+                        fs::copy(&path, dir.join(format!("popsticky.v{from}.json")))?;
+                        write_atomic(&path, &data)?;
+                    }
+                    data
+                }
                 Err(e) => {
                     // Nunca se pisa un archivo ilegible: se aparta para poder recuperarlo.
                     let stamp = Local::now().format("%Y%m%d-%H%M%S");
@@ -112,7 +120,10 @@ fn write_atomic(path: &Path, data: &AppData) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{error::AppError, model::Note};
+    use crate::{
+        error::AppError,
+        model::{Note, Reminder, Rule},
+    };
 
     fn note(id: &str) -> Note {
         let now = chrono::NaiveDate::from_ymd_opt(2026, 7, 1)
@@ -120,7 +131,7 @@ mod tests {
             .unwrap();
         let mut n = Note::new(id.into(), now);
         n.body = "línea 1\nlínea 2 ñ".into();
-        n.target_at = Some(now);
+        n.reminders = vec![Reminder::new("r".into(), Rule::Once { at: now }, now)];
         n
     }
 
@@ -137,6 +148,48 @@ mod tests {
         let again = Store::load(dir.path()).unwrap();
         assert_eq!(store.read(Clone::clone), again.read(Clone::clone));
         assert!(again.warning().is_none());
+    }
+
+    #[test]
+    fn convierte_las_notas_de_la_version_0_1_sin_perder_nada() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = r#"{"version":1,"notes":[
+            {"id":"a","title":"T","body":"B","color":"pink","targetAt":"2026-07-10T15:00",
+             "status":"active","pinned":true,"floating":true,
+             "geometry":{"x":1,"y":2,"width":300,"height":200},
+             "createdAt":"2026-07-01T09:00:00","updatedAt":"2026-07-01T09:00:00",
+             "acknowledgedUntil":"2026-07-07T09:01:00","snoozedUntil":"2026-07-07T10:01:00"},
+            {"id":"b","title":"","body":"sin fecha","color":"sky","targetAt":null,
+             "status":"completed","pinned":false,"floating":false,"geometry":null,
+             "createdAt":"2026-07-01T09:00:00","updatedAt":"2026-07-01T09:00:00",
+             "acknowledgedUntil":"2026-07-01T09:00:00","snoozedUntil":null}],
+            "settings":{"daysBefore":[5],"times":["10:30"],"sound":false}}"#;
+        fs::write(dir.path().join("popsticky.json"), old).unwrap();
+        let first = Store::load(dir.path()).unwrap().read(Clone::clone);
+        let again = Store::load(dir.path()).unwrap().read(Clone::clone);
+        assert_eq!(first, again);
+        let (a, b) = (&first.notes[0], &first.notes[1]);
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 7, 10)
+            .and_then(|d| d.and_hms_opt(15, 0, 0))
+            .unwrap();
+        let [reminder] = &a.reminders[..] else {
+            panic!("debe quedar un recordatorio")
+        };
+        assert_eq!(reminder.rule, Rule::Once { at });
+        assert_eq!(
+            reminder.acknowledged_until.to_string(),
+            "2026-07-07 09:01:00"
+        );
+        let snooze = reminder.snooze.unwrap();
+        assert_eq!(
+            (snooze.until.to_string().as_str(), snooze.target),
+            ("2026-07-07 10:01:00", at)
+        );
+        assert!(a.pinned && a.floating && a.geometry.is_some());
+        assert!(b.reminders.is_empty());
+        assert_eq!(first.settings.days_before, [5]);
+        let copy = fs::read_to_string(dir.path().join("popsticky.v1.json")).unwrap();
+        assert_eq!(copy, old);
     }
 
     #[test]

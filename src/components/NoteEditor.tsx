@@ -7,7 +7,7 @@ import { formatDate } from "../lib/time";
 import type { Note } from "../types";
 import { ColorPicker } from "./ColorPicker";
 import { ErrorBar } from "./ErrorBar";
-import { DateField } from "./DateField";
+import { ReminderList } from "./ReminderList";
 
 interface Props {
   note: Note;
@@ -46,7 +46,7 @@ export function NoteEditor({ note, now, onClose }: Props) {
         void close();
       }}
       onClick={(e) => e.target === dialog.current && void close()}
-      className="m-auto h-[min(560px,92vh)] w-[min(560px,92vw)] overflow-hidden rounded-sm shadow-2xl backdrop:bg-ink/45"
+      className="m-auto h-[min(640px,94vh)] w-[min(580px,94vw)] overflow-hidden rounded-sm shadow-2xl backdrop:bg-ink/45"
     >
       <div className="flex h-full flex-col">
         <header className="strip flex h-12 shrink-0 items-center justify-between pr-2 pl-4">
@@ -73,7 +73,7 @@ export function NoteEditor({ note, now, onClose }: Props) {
           className="min-h-0 flex-1 resize-none px-5 py-3 text-base leading-relaxed outline-none"
         />
         <footer className="shrink-0 space-y-2 border-t border-current/20 px-5 py-3">
-          <DateField value={note.targetAt} onChange={(targetAt) => run(api.updateNote(note.id, { targetAt }))} />
+          <ReminderList value={draft.reminders} onChange={(reminders) => change({ reminders })} />
           <p className="text-sm">{reminderHint(note, now)}</p>
         </footer>
       </div>
@@ -83,7 +83,7 @@ export function NoteEditor({ note, now, onClose }: Props) {
 
 function reminderHint(note: Note, now: Date) {
   if (note.status === "completed") return "Nota completada: no enviará avisos.";
-  if (!note.targetAt) return "Ponle fecha para recibir avisos.";
+  if (note.reminders.length === 0) return "Agrega un recordatorio para recibir avisos.";
   if (note.nextReminderAt) return `Próximo aviso: ${formatDate(note.nextReminderAt, now)}`;
-  return "No quedan avisos para esta fecha.";
+  return "No quedan avisos: todas las fechas ya pasaron.";
 }

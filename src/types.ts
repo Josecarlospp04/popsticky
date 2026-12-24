@@ -10,24 +10,42 @@ export const COLOR_NAMES: Record<NoteColor, string> = {
   graphite: "Gris oscuro",
 };
 
+/** Los días de la semana van de 1 (lunes) a 7 (domingo). */
+export type Rule =
+  | { kind: "once"; at: string }
+  | { kind: "weekly"; weekdays: number[]; time: string }
+  | { kind: "monthly"; day: number; time: string };
+
+export type Reminder = Rule & { id: string };
+
+/** Aviso sin responder. `target` es la fecha de la que avisa. */
+export interface Due {
+  at: string;
+  target: string;
+  reminder: Reminder;
+}
+
 /** Las fechas llegan como hora local sin zona: "2026-12-25T09:00". */
 export interface Note {
   id: string;
   title: string;
   body: string;
   color: NoteColor;
-  targetAt: string | null;
+  reminders: Reminder[];
   status: "active" | "completed";
   pinned: boolean;
   floating: boolean;
   createdAt: string;
   updatedAt: string;
   nextReminderAt: string | null;
+  /** La próxima fecha o, si todas pasaron, la última. */
+  nextTargetAt: string | null;
+  due: Due | null;
 }
 
-/** Un campo ausente no se toca; `targetAt: null` quita la fecha. */
+/** Un campo ausente no se toca; `reminders` reemplaza la lista completa. */
 export type NotePatch = Partial<
-  Pick<Note, "title" | "body" | "color" | "targetAt" | "status" | "pinned">
+  Pick<Note, "title" | "body" | "color" | "reminders" | "status" | "pinned">
 >;
 
 export interface Settings {

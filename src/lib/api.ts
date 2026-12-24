@@ -12,7 +12,8 @@ export const api = {
   closeFloat: (id: string) => invoke<void>("close_float_note", { id }),
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
-  dismiss: (id: string) => invoke<void>("dismiss_reminder", { id }),
-  snooze: (id: string, minutes: number) => invoke<void>("snooze_reminder", { id, minutes }),
+  dismiss: (id: string, reminderId: string) => invoke<void>("dismiss_reminder", { id, reminderId }),
+  snooze: (id: string, reminderId: string, minutes: number) =>
+    invoke<void>("snooze_reminder", { id, reminderId, minutes }),
   startupWarning: () => invoke<string | null>("get_startup_warning"),
 };

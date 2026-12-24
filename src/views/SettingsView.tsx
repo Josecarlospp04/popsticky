@@ -1,5 +1,6 @@
 import { ArrowLeft, Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { TimeInput } from "../components/TimeInput";
 import { api } from "../lib/api";
 import { showError } from "../lib/errors";
 import type { Settings } from "../types";
@@ -292,30 +293,5 @@ function Toggle({ label, hint, checked, onChange }: ToggleProps) {
         {hint && <span className="mt-0.5 block text-muted">{hint}</span>}
       </span>
     </label>
-  );
-}
-
-interface TimeInputProps {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}
-
-/** Guarda al salir del campo: mientras se teclea, la hora pasa por valores a medias. */
-function TimeInput({ label, value, onChange }: TimeInputProps) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return (
-    <input
-      type="time"
-      aria-label={label}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => {
-        if (!draft) setDraft(value);
-        else if (draft !== value) onChange(draft);
-      }}
-      className="field"
-    />
   );
 }

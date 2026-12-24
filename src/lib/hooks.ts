@@ -36,19 +36,19 @@ function useLive<T>(load: () => Promise<T>): T | null {
 export const useNotes = () => useLive(api.getNotes);
 export const useNote = (id: string) => useLive(useCallback(() => api.getNote(id), [id]));
 
-type Text = Pick<Note, "title" | "body">;
+type Draft = Pick<Note, "title" | "body" | "reminders">;
 
 /**
- * Texto editable con guardado automático. `flush` guarda lo pendiente ya y devuelve `false`
+ * Texto y recordatorios editables con guardado automático. `flush` guarda lo pendiente ya y devuelve `false`
  * si no se pudo: en ese caso no hay que cerrar la ventana, o se perdería lo escrito.
  */
 export function useDraft(note: Note) {
-  const [draft, setDraft] = useState<Text>({ title: note.title, body: note.body });
+  const [draft, setDraft] = useState<Draft>({ title: note.title, body: note.body, reminders: note.reminders });
   const pending = useRef<NotePatch>({});
   const saving = useRef(false);
   const queue = useRef(Promise.resolve(true));
   const timer = useRef<number>(undefined);
-  const { id, title, body } = note;
+  const { id, title, body, reminders } = note;
 
   const flush = useCallback(() => {
     clearTimeout(timer.current);
@@ -74,7 +74,7 @@ export function useDraft(note: Note) {
     return queue.current;
   }, [id]);
 
-  const change = (patch: Partial<Text>) => {
+  const change = (patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch }));
     pending.current = { ...pending.current, ...patch };
     clearTimeout(timer.current);
@@ -84,9 +84,9 @@ export function useDraft(note: Note) {
   // Adopta cambios hechos en otra ventana, salvo que aquí haya texto sin guardar.
   useEffect(() => {
     if (!saving.current && Object.keys(pending.current).length === 0) {
-      setDraft({ title, body });
+      setDraft({ title, body, reminders });
     }
-  }, [title, body]);
+  }, [title, body, reminders]);
 
   useEffect(() => () => void flush(), [flush]);
 

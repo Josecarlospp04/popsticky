@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { countdown, inDays, toInputValue } from "./time";
+import type { Reminder } from "../types";
+import { countdown, describeRepeat, inDays, summarize, toInputValue } from "./time";
 
 const now = new Date("2026-07-07T09:00");
 
@@ -23,4 +24,20 @@ test("cerca de medianoche cuenta horas, no un día", () => {
 test("las fechas rápidas usan hora local y cruzan de mes", () => {
   expect(inDays(1, 9, new Date("2026-07-31T22:00"))).toBe("2026-08-01T09:00");
   expect(toInputValue(new Date("2026-01-02T03:04"))).toBe("2026-01-02T03:04");
+});
+
+test("describe las repeticiones", () => {
+  const time = "09:00";
+  expect(describeRepeat({ kind: "weekly", weekdays: [1], time })).toBe("Cada lunes");
+  expect(describeRepeat({ kind: "weekly", weekdays: [1, 3, 5], time })).toBe("Cada lunes, miércoles y viernes");
+  expect(describeRepeat({ kind: "weekly", weekdays: [1, 2, 3, 4, 5, 6, 7], time })).toBe("Todos los días");
+  expect(describeRepeat({ kind: "monthly", day: 1, time })).toBe("El día 1 de cada mes");
+});
+
+test("la tarjeta resume uno o varios recordatorios", () => {
+  const weekly: Reminder = { id: "r", kind: "weekly", weekdays: [1], time: "09:00" };
+  const nextTargetAt = "2026-07-13T09:00";
+  expect(summarize({ reminders: [], nextTargetAt: null }, now)).toBe("");
+  expect(summarize({ reminders: [weekly], nextTargetAt }, now)).toBe("Cada lunes, 09:00");
+  expect(summarize({ reminders: [weekly, weekly], nextTargetAt }, now)).toMatch(/2 avisos$/);
 });

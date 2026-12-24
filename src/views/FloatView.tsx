@@ -33,7 +33,7 @@ function FloatNote({ note }: { note: Note }) {
     <main data-color={note.color} className="flex min-h-0 flex-1 flex-col">
       <header data-tauri-drag-region className="strip flex h-9 shrink-0 cursor-move items-center pr-0.5 pl-3">
         <span className="pointer-events-none min-w-0 flex-1 truncate text-xs font-semibold">
-          {note.targetAt && note.status === "active" && countdown(note.targetAt, new Date())}
+          {note.nextTargetAt && note.status === "active" && countdown(note.nextTargetAt, new Date())}
         </span>
         <button type="button" className="icon-btn" aria-label="Cambiar color" title="Color" aria-expanded={picking} onClick={() => setPicking(!picking)}>
           <Palette size={16} />

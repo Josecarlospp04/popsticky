@@ -90,7 +90,7 @@ fn check(app: &AppHandle) -> Result<()> {
     let next = store.read(|d| {
         d.notes
             .iter()
-            .filter_map(|n| reminders::due(n, &d.settings, now).map(|at| (at, n)))
+            .filter_map(|n| reminders::due(n, &d.settings, now).map(|due| (due.at, n)))
             .min_by_key(|(at, _)| *at)
             .map(|(_, n)| n.clone())
     });

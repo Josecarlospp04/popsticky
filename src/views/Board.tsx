@@ -13,7 +13,7 @@ export function sortNotes(notes: Note[]): Note[] {
   return [...notes].sort(
     (a, b) =>
       Number(b.pinned) - Number(a.pinned) ||
-      (a.targetAt ?? "9999-99").localeCompare(b.targetAt ?? "9999-99") ||
+      (a.nextTargetAt ?? "9999-99").localeCompare(b.nextTargetAt ?? "9999-99") ||
       b.updatedAt.localeCompare(a.updatedAt),
   );
 }

@@ -7,7 +7,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 use crate::{
     error::{AppError, Result},
-    model::{Note, NotePatch, NoteStatus, Settings},
+    model::{Due, Note, NotePatch, Settings},
     reminders,
     store::Store,
     windows,
@@ -20,13 +20,17 @@ fn now() -> NaiveDateTime {
     Local::now().naive_local().trunc_subsecs(0)
 }
 
-/// Nota tal como la ve la interfaz, con el próximo aviso ya calculado.
+/// Nota tal como la ve la interfaz, con sus fechas ya calculadas.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteView {
     #[serde(flatten)]
     note: Note,
     next_reminder_at: Option<NaiveDateTime>,
+    /// La próxima fecha o, si todas pasaron, la última.
+    next_target_at: Option<NaiveDateTime>,
+    /// Aviso sin responder: es lo que muestra la alerta.
+    due: Option<Due>,
 }
 
 impl NoteView {
@@ -34,6 +38,8 @@ impl NoteView {
         Self {
             note: note.clone(),
             next_reminder_at: reminders::next(note, settings, now()),
+            next_target_at: reminders::next_target(note, now()),
+            due: reminders::due(note, settings, now()),
         }
     }
 }
@@ -83,15 +89,14 @@ pub fn quick_note(app: &AppHandle) -> Result<()> {
 
 #[tauri::command]
 pub async fn update_note(app: AppHandle, id: String, patch: NotePatch) -> Result<NoteView> {
-    let (view, reminder_changed) = app.state::<Store>().mutate(|d| {
+    let view = app.state::<Store>().mutate(|d| {
         let settings = d.settings.clone();
         let note = d.note_mut(&id)?;
-        let before = (note.target_at, note.status);
         note.apply(patch, now())?;
-        let changed = before != (note.target_at, note.status);
-        Ok((NoteView::new(note, &settings), changed))
+        Ok(NoteView::new(note, &settings))
     })?;
-    if reminder_changed {
+    // Se completó, o se quitó la fecha de la que avisaba: la alerta abierta ya no aplica.
+    if view.due.is_none() {
         windows::destroy(&app, &windows::alert_label(&id))?;
     }
     if let Some(window) = app.get_webview_window(&windows::float_label(&id)) {
@@ -178,11 +183,7 @@ pub async fn save_settings(app: AppHandle, settings: Settings) -> Result<Setting
     let saved = app.state::<Store>().mutate(|d| {
         let old = std::mem::replace(&mut d.settings, settings);
         for note in &mut d.notes {
-            // Una regla nueva no debe disparar horas que ya pasaron hoy,
-            // pero un aviso que ya estaba pendiente no se pierde.
-            if reminders::due(note, &old, now).is_none() {
-                note.acknowledged_until = note.acknowledged_until.max(now);
-            }
+            reminders::settings_changed(note, &old, now);
         }
         Ok(d.settings.clone())
     })?;
@@ -193,27 +194,39 @@ pub async fn save_settings(app: AppHandle, settings: Settings) -> Result<Setting
 
 /// "Entendido": marca este aviso como visto.
 #[tauri::command]
-pub async fn dismiss_reminder(app: AppHandle, id: String) -> Result<()> {
-    resolve_reminder(&app, &id, None)
+pub async fn dismiss_reminder(app: AppHandle, id: String, reminder_id: String) -> Result<()> {
+    resolve_reminder(&app, &id, &reminder_id, None)
 }
 
 #[tauri::command]
-pub async fn snooze_reminder(app: AppHandle, id: String, minutes: u32) -> Result<()> {
+pub async fn snooze_reminder(
+    app: AppHandle,
+    id: String,
+    reminder_id: String,
+    minutes: u32,
+) -> Result<()> {
     if !(1..=24 * 60).contains(&minutes) {
         return Err(AppError::Invalid(
             "El plazo para posponer no es válido".into(),
         ));
     }
-    resolve_reminder(&app, &id, Some(Duration::minutes(i64::from(minutes))))
+    resolve_reminder(
+        &app,
+        &id,
+        &reminder_id,
+        Some(Duration::minutes(i64::from(minutes))),
+    )
 }
 
-fn resolve_reminder(app: &AppHandle, id: &str, snooze: Option<Duration>) -> Result<()> {
+fn resolve_reminder(
+    app: &AppHandle,
+    id: &str,
+    reminder_id: &str,
+    snooze: Option<Duration>,
+) -> Result<()> {
     app.state::<Store>().mutate(|d| {
-        let note = d.note_mut(id)?;
-        note.acknowledge(now());
-        if note.status == NoteStatus::Active {
-            note.snoozed_until = snooze.map(|s| now() + s);
-        }
+        let settings = d.settings.clone();
+        reminders::answer(d.note_mut(id)?, reminder_id, &settings, snooze, now());
         Ok(())
     })?;
     windows::destroy(app, &windows::alert_label(id))?;

@@ -1,3 +1,5 @@
+import type { Note, Rule } from "../types";
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
@@ -40,6 +42,25 @@ const otherYear = new Intl.DateTimeFormat("es", {
 export function formatDate(value: string, now: Date): string {
   const d = new Date(value);
   return (d.getFullYear() === now.getFullYear() ? sameYear : otherYear).format(d);
+}
+
+export const DAY_NAMES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+
+const list = new Intl.ListFormat("es", { type: "conjunction" });
+
+/** "Cada lunes y jueves", "Todos los días", "El día 1 de cada mes". */
+export function describeRepeat(reminder: Exclude<Rule, { kind: "once" }>): string {
+  if (reminder.kind === "monthly") return `El día ${reminder.day} de cada mes`;
+  if (reminder.weekdays.length === 7) return "Todos los días";
+  return `Cada ${list.format(reminder.weekdays.map((d) => DAY_NAMES[d - 1]))}`;
+}
+
+/** Resumen de una línea para la tarjeta. */
+export function summarize(note: Pick<Note, "reminders" | "nextTargetAt">, now: Date): string {
+  const [only, ...rest] = note.reminders;
+  if (!only || !note.nextTargetAt) return "";
+  if (rest.length > 0) return `${formatDate(note.nextTargetAt, now)} · ${note.reminders.length} avisos`;
+  return only.kind === "once" ? formatDate(only.at, now) : `${describeRepeat(only)}, ${only.time}`;
 }
 
 /** Formato de `<input type="datetime-local">`, en hora local. */
