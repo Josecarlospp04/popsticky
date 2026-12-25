@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Note, Settings } from "../types";
+import { NoteCard } from "../components/NoteCard";
 import { AlertView } from "./AlertView";
 import { Board, sortNotes } from "./Board";
 import { FloatView } from "./FloatView";
@@ -207,4 +208,14 @@ test("ordena fijadas, luego por fecha", () => {
 test("cambiar las repeticiones conserva las horas elegidas", () => {
   expect(resizeTimes(["10:30"], 3)).toEqual(["10:30", "09:00", "16:00"]);
   expect(resizeTimes(["10:30", "12:00"], 1)).toEqual(["10:30"]);
+});
+
+test.each([
+  ["vencida", {}, "2030-01-12T10:00", true],
+  ["futura", {}, "2030-01-09T10:00", false],
+  ["completada", { status: "completed" }, "2030-01-12T10:00", false],
+  ["sin fecha", { nextTargetAt: null }, "2030-01-12T10:00", false],
+] as const)("la tarjeta marca como vencida solo lo que toca: %s", (_, patch, now, overdue) => {
+  render(<NoteCard note={{ ...note, ...patch }} now={new Date(now)} onOpen={vi.fn()} />);
+  expect(screen.getByRole("article").hasAttribute("data-overdue")).toBe(overdue);
 });
