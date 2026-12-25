@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Reminder } from "../types";
-import { countdown, describeRepeat, inDays, summarize, toInputValue } from "./time";
+import { countdown, describeRepeat, inDays, isOverdue, summarize, toInputValue } from "./time";
 
 const now = new Date("2026-07-07T09:00");
 
@@ -15,6 +15,12 @@ test.each([
   ["2026-07-05T09:00", "Venció hace 2 días"],
 ])("%s se lee %s", (target, text) => {
   expect(countdown(target, now)).toBe(text);
+});
+
+test("vence un minuto después de la hora, igual que el texto", () => {
+  expect(isOverdue("2026-07-07T09:01", now)).toBe(false);
+  expect(isOverdue("2026-07-07T09:00", now)).toBe(false);
+  expect(isOverdue("2026-07-07T08:59", now)).toBe(true);
 });
 
 test("cerca de medianoche cuenta horas, no un día", () => {

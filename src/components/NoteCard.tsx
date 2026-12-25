@@ -1,7 +1,7 @@
-import { Check, Pin, PictureInPicture2, RotateCcw } from "lucide-react";
+import { AlarmClock, Check, Pin, PictureInPicture2, RotateCcw } from "lucide-react";
 import { api } from "../lib/api";
 import { run } from "../lib/errors";
-import { countdown, summarize } from "../lib/time";
+import { countdown, isOverdue, summarize } from "../lib/time";
 import type { Note } from "../types";
 import { DeleteButton } from "./DeleteButton";
 
@@ -13,13 +13,27 @@ interface Props {
 
 export function NoteCard({ note, now, onOpen }: Props) {
   const done = note.status === "completed";
+  const overdue = !done && note.nextTargetAt !== null && isOverdue(note.nextTargetAt, now);
   const update = (patch: Parameters<typeof api.updateNote>[1]) => run(api.updateNote(note.id, patch));
 
   return (
-    <article data-color={note.color} className="flex h-60 flex-col overflow-hidden rounded-sm shadow-md">
-      <header className="strip flex h-10 shrink-0 items-center justify-between gap-2 pr-1 pl-3">
-        <span className="truncate text-sm font-semibold">
-          {done ? "Completada" : note.nextTargetAt ? countdown(note.nextTargetAt, now) : ""}
+    <article
+      data-color={note.color}
+      data-overdue={overdue || undefined}
+      className="flex h-60 flex-col overflow-hidden rounded-sm shadow-md data-overdue:ring-3 data-overdue:ring-danger"
+    >
+      {/* Vencida: márgenes más justos para que la insignia no recorte el texto en tarjetas estrechas. */}
+      <header className={`strip flex h-10 shrink-0 items-center justify-between ${overdue ? "gap-1 pr-0.5 pl-1.5" : "gap-2 pr-1 pl-3"}`}>
+        <span className="flex min-w-0 items-center gap-1">
+          {overdue && (
+            // El filo claro separa el rojo de la franja oscura.
+            <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full bg-danger text-white ring-1 ring-white/70">
+              <AlarmClock size={11} strokeWidth={2.5} />
+            </span>
+          )}
+          <span className="truncate text-sm font-semibold">
+            {done ? "Completada" : note.nextTargetAt ? countdown(note.nextTargetAt, now) : ""}
+          </span>
         </span>
         <button
           type="button"

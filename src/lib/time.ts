@@ -20,6 +20,11 @@ function duration(ms: number, days: number): { text: string; singular: boolean }
   return { text: m ? `${h} h ${m} min` : plural(h, "hora", "horas"), singular: h === 1 && !m };
 }
 
+/** Coincide con "Venció hace…": durante el primer minuto todavía "Es ahora". */
+export function isOverdue(target: string, now: Date): boolean {
+  return now.getTime() - new Date(target).getTime() >= MINUTE;
+}
+
 /** "Falta 1 día", "Faltan 2 h 15 min", "Es ahora", "Venció hace 3 días". */
 export function countdown(target: string, now: Date): string {
   const at = new Date(target);
