@@ -4,9 +4,9 @@ Notas adhesivas flotantes que viven en la bandeja del sistema y avisan con una v
 
 ## Cómo probar la app
 
-Requiere Node 22.22.2 o superior y Rust estable. Para desarrollar con Tauri v2, además:
+Requiere Node ^22.22.2, ^24.15.0 o >=26.0.0 y Rust estable. Para desarrollar con Tauri v2, además:
 
-- **macOS:** Catalina (10.15) o posterior y Xcode Command Line Tools (para escritorio basta con ejecutar `xcode-select --install`; Xcode completo también sirve).
+- **macOS:** Ventura (13) o posterior y Xcode Command Line Tools (para escritorio basta con ejecutar `xcode-select --install`; Xcode completo también sirve).
 - **Windows:** Microsoft C++ Build Tools con la opción **Desktop development with C++**, Microsoft Edge WebView2 Runtime y Rust con el toolchain MSVC predeterminado (`rustup default stable-msvc`). WebView2 ya está incluido en Windows 10 versión 1803 o posterior.
 
 Fuente: [requisitos oficiales de Tauri v2](https://v2.tauri.app/start/prerequisites/).
