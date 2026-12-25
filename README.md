@@ -2,21 +2,30 @@
 
 Notas adhesivas flotantes que viven en la bandeja del sistema y avisan con una ventana en el centro de la pantalla. Tauri v2, React, TypeScript y Tailwind CSS.
 
-## Desarrollo
+## Cómo probar la app
 
-Requiere Node 22 o superior y Rust estable.
+Requiere Node 22.22.2 o superior y Rust estable.
 
 ```bash
+git clone https://github.com/Josecarlospp04/popsticky.git
+cd popsticky
 npm install
 npm run tauri dev
 ```
 
+`npm run tauri dev` abre la app con recarga automática. Para ver solo la interfaz, con datos de ejemplo, ejecuta `npm run dev` y abre `http://localhost:1420/?window=main` (también `float-1` y `alert-1`).
+
+Pruebas:
+
+```bash
+npm test                                          # frontend
+cargo test --manifest-path src-tauri/Cargo.toml   # Rust
+```
+
+## Desarrollo
+
 | Comando | Qué hace |
 | --- | --- |
-| `npm run tauri dev` | Abre la app con recarga automática |
-| `npm run dev` | Solo la interfaz, con datos de ejemplo, en `http://localhost:1420/?window=main` (también `float-1` y `alert-1`) |
-| `npm test` | Pruebas del frontend |
-| `cargo test --manifest-path src-tauri/Cargo.toml` | Pruebas de Rust |
 | `npm run tauri build` | Instalador para el sistema actual |
 
 Para probar sin tocar tus notas, define `POPSTICKY_DATA_DIR` con otra carpeta (solo en desarrollo).
